@@ -1,0 +1,8 @@
+# dsh-marduk 的 bundle patch：装载行。
+- insert:
+    - id: dsh-marduk
+      name: dsh-marduk
+      config:
+        # root 留空 = <DSH_HOME>/.selves
+        # 想换地方（比如放到某个仓库里跟着走）就在这里写绝对路径。
+        root: ""
