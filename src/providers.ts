@@ -136,7 +136,11 @@ export function createRegistry(root: string, invalidate: (id: string) => void) {
       if (provider === local) continue;
       if (only === undefined || only === id) {
         try { await scan(provider, signal); }
-        catch (error) { next.problems.push({ selfId: id, field: "provider", message: message(error) }); }
+        catch (error) {
+          const reason = message(error);
+          next.problems.push({ selfId: id, field: "provider", message: reason });
+          for (const entry of cache.get(id)?.values() ?? []) entry.error = reason;
+        }
       }
       for (const item of cache.get(id)?.values() ?? []) {
         const { source, descriptor: d, self, revision, text } = item;
@@ -163,6 +167,7 @@ export function createRegistry(root: string, invalidate: (id: string) => void) {
     if (provider !== local) {
       const item = cache.get(provider.id)?.get(source.id);
       if (!item?.source.writable || item.source.format !== source.format) throw new Error("来源只读或制式已变化");
+      if (item.error) throw new Error("来源不可用，请刷新后保存");
       if (!revision || revision !== item.revision) throw new Error("内容已改变，请重新载入");
       decode(item.descriptor, { content, revision });
     }

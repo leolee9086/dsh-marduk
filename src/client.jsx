@@ -18,7 +18,7 @@
 //   参考实现:`dsh-context-care/lib/client.js`(先打包后套壳的产物)。
 
 import React from "react";
-import { PersonaText, SessionPersona } from "./components/personas.tsx";
+import { PersonaText, PresetBindings, SessionPersona } from "./components/personas.tsx";
 import { useForm, useStore } from "@tanstack/react-form";
 import { applyFormValues, fieldNameOf, toFormValues } from "./answers-form.js";
 import { AnswersForm } from "./components/answers-form.jsx";
@@ -97,13 +97,14 @@ function SelfList({ data, onOpen, onCreate, onRefresh, onPublish, reload }) {
       <div style={S.head}>
         <h3 style={S.title}>人格预设</h3>
         <span style={S.dim}>
-          {data.selves.length} 个 · {data.root}
+          {data.personas.length} 份描述 · {data.selves.length} 个主体
         </span>
         <span style={{ flex: 1 }} />
         <button style={S.button} onClick={onRefresh}>刷新来源</button>
         <button style={S.button} onClick={onCreate}>+ 新建</button>
       </div>
 
+      <PresetBindings data={data} reload={reload} />
       {data.personas.filter(item => item.source.format !== "DSH-SELF-v1").map(item =>
         <PersonaText key={item.key} item={item} reload={reload} />)}
       {data.injection?.filter(item => item.delta > 0).map(item => (
@@ -137,8 +138,8 @@ function SelfList({ data, onOpen, onCreate, onRefresh, onPublish, reload }) {
         </div>
       ))}
 
-      {data.selves.length === 0 ? (
-        <p style={S.dim}>还没有任何 self。点右上角的「新建」建一个。</p>
+      {data.personas.length === 0 ? (
+        <p style={S.dim}>可以新建本地主体，或从已注册的人格来源添加正文。</p>
       ) : null}
 
       {data.problems.length > 0 ? (

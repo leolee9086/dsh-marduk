@@ -80,6 +80,9 @@ export function createMardukRoutes({ service, log }) {
           const { id, override } = await readJsonBody(req);
           json(res, 200, await service.setSessionPersona(id, override)); return;
         }
+        if (route === "/settings.json" && req.method === "POST") {
+          json(res, 200, await service.configure(await readJsonBody(req))); return;
+        }
         if (route === "/refresh.json" && req.method === "POST") {
           json(res, 200, await service.refresh());
           return;
@@ -90,7 +93,7 @@ export function createMardukRoutes({ service, log }) {
           return;
         }
         if (route === "/selves.json" && req.method === "GET") {
-          json(res, 200, { ...service.snapshot(), rejected: service.rejected() });
+          json(res, 200, await service.panel());
           return;
         }
 

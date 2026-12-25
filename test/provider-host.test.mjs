@@ -37,6 +37,7 @@ function provider() {
 async function fixture(t, root, api, override = {}) {
   const effects = [];
   const services = { systemPrompt: { section(spec) { services.spec = spec; } },
+    agentPresets: { async list() { return [{ id: "dev" }]; } },
     webServer: { register({ handler }) { services.handler = handler; } },
     sessionProjections: { stateOf() { return services.selected; } },
   };
@@ -121,7 +122,7 @@ test("跨度、间隔和累计以已发布文本为基准，不以最后一次�
 
 test("纯本地档案默认不注入，表单往返不丢侧面", async t => {
   const app = await fixture(t, await temporary(t), undefined, { injection: {} });
-  assert.equal(app.spec, undefined);
+  assert.equal(app.prompt(), "");
   assert.ok((await app.marduk.save("a", make("本地"))).ok);
   const self = await app.request("self.json?id=a");
   assert.ok((await app.request("self.json", { id: "a", self })).ok);
@@ -166,4 +167,26 @@ test("会话只覆盖人格、同轮固定、重启恢复、切换预设及来�
   assert.equal((await run(second, "s1"))[0], "手写 ${literal}");
   await second.request(route, { id: "s1", override: null });
   assert.equal((await run(second, "s1"))[0], "old");
+});
+
+test("面板绑定独立于自动绑定，版本锁阻止旧预览，重启可恢复并能解绑", async t => {
+  const root = await temporary(t);
+  const app = await fixture(t, root, textProvider, { injection: {} });
+  const panel = await app.request("selves.json");
+  assert.deepEqual(panel.presets, ["dev"]);
+  const { key } = panel.personas[1];
+  const change = { action: "bind", preset: "dev", key, revision: panel.settings.revision };
+  assert.equal(app.prompt(), "");
+  assert.match((await app.request("settings.json", { ...change, text: "旧版" })).error, /重新预览/);
+  const saved = await app.request("settings.json", { ...change, text: "原文 b" });
+  assert.equal(app.prompt(), "原文 b");
+  assert.match((await app.request("settings.json", { ...change, key: null })).error, /设置已变化/);
+  const policy = { ...saved.settings.policy, intervalMs: 0 };
+  const value = await app.request("settings.json", { action: "policy", revision: saved.settings.revision, policy });
+  const second = await fixture(t, root, textProvider, { injection: {} });
+  assert.equal(second.prompt(), "原文 b");
+  assert.equal(second.marduk.snapshot().settings.policy.intervalMs, 0);
+  second.unregister(); await second.marduk.refresh(); assert.equal(second.prompt(), "");
+  const cleared = await second.request("settings.json", { ...change, key: null, revision: value.settings.revision });
+  assert.deepEqual(cleared.settings.bindings, []);
 });

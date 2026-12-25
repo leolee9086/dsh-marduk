@@ -16,22 +16,17 @@ DSH 插件：管理 **self 维度**——主体身份、大五人格样本、以
 
 记忆要能回答"这条记忆属于谁"，靠的就是这一层：`preset → self`。
 
-## 装
+## 安装
 
-```sh
-# 在 DSH Web profile 目录（默认 ~/.dsh/profiles/web）
-pnpm add 'github:leolee9086/dsh-marduk#main'  # 需要私有仓库读取权限
-```
+在 DSH 的插件管理中安装并启用 `dsh-marduk` bundle（私有仓库需要访问权限）。用 CLI 安装到桌面版时，`dsh plugin --profile desktop add <来源>` 负责安装包，再在插件管理中启用该 bundle。默认档案根目录为 `<DSH_HOME>/.selves`。
 
-然后在 profile 的 `cordis.patch.yml` 里挂上：
+## 从界面绑定人格
 
-```yaml
-- insert:
-    - id: dsh-marduk
-      name: dsh-marduk
-      config:
-        root: ""        # 留空 = <DSH_HOME>/.selves
-```
+1. 在思源默认核心给一篇普通文档加文档标签 `agent-persona`，直接写正文；也可用其他已接入的提供者。
+2. 打开「人格预设」，选择目标预设和来源，预览最终文字，点「确认绑定」。预设下的会话将跟随该来源的发布版本；可随时解除或更换，主体和工具权限独立。
+3. 在「发布策略」设置间隔及上下限。默认只使用手动确认的绑定。开启附加的自动绑定后，档案和来源声明的预设也能生效；同一预设仍以手动选择为准。
+
+Marduk 将绑定键和发布策略保存在 `<root>/.marduk-settings.json`。撤回来源时停用相应描述，面板保留可解除的关联；恢复同一条目后继续使用。
 
 ## self 放哪儿
 
@@ -52,7 +47,7 @@ pnpm add 'github:leolee9086/dsh-marduk#main'  # 需要私有仓库读取权限
 
 ## 人格来源接口
 
-Marduk 负责制式解释、身份与视角、预设发布及会话覆盖。来源插件负责发现、解析存储载体、授权、读写、冲突检查和刷新通知。原先的 `siyuan`、`pollMs` 选项已移到思源插件的 `personas` 配置。
+Marduk 负责制式解释、身份与视角、预设发布及会话覆盖。来源插件负责发现、解析存储载体、授权、读写、冲突检查和刷新通知。
 
 ```js
 ctx.inject(["marduk"], scope => {
@@ -72,15 +67,7 @@ ctx.inject(["marduk"], scope => {
 
 ## 预设注入与缓存
 
-Marduk 插件的 `config`，默认关闭自动注入：
-
-```yaml
-injection:
-  enabled: true
-  intervalMs: 3600000
-  minChars: 1
-  maxChars: 512
-```
+发布策略由面板设置：默认间隔 3600 秒，变化下限 1 字，上限 512 字。
 
 - 首次加载即建立基准。比较已发布和候选提示，去掉公共首尾，取剩余较长一段的 Unicode 码点数；分散修改包含中间未动文字。小于下限累计，超过上限待确认，区间内达到间隔后下轮生效。面板可预览并手动提前发布；同一轮共享 signal 时不更换版本。
 - 按预设、主体、来源和过滤范围隔离；变更范围不沿用旧侧面。`<root>/.marduk-published.json` 保存已发布文本和时间，需像人格档案一样保护。重启不绕过大改确认；无有效来源时不凭快照恢复身份。仅约束提示变化，不保证模型服务缓存命中。
@@ -221,7 +208,7 @@ const selfId = marduk?.selfForPreset(presetId)   // undefined = 认不出来
 - 面板通过本机管理路由访问档案；思源凭据留在连接插件内。
 - **不写 preset 目录。** preset 属于 DSH，它的 `preset.yml` 只承载显示文本，
   DSH 重写它时会把自定义键丢掉（见 `@deepseek-ai/dsh-agent-presets` 的
-  `renderPresetMetadata`）。所以绑定写在 self 这一侧。
+  `renderPresetMetadata`）。所以主体绑定保存在档案内，描述选择保存在 Marduk 的设置里。
 - **不改 DSH 源码，不 import `@deepseek-ai/*`。** 一切能力只通过运行时 Cordis 服务契约获取。
 - `agentPresets` 是**可选**依赖，用 `ctx.inject` 延迟取得——它可能比本插件晚加载。
   拿不到花名册时，`preset → self` 这一层照常工作，只是 `unclaimed()` 返回空数组

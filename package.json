@@ -1,6 +1,6 @@
 {
   "name": "dsh-marduk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DSH 插件：管理 self 维度——主体身份、大五人格样本与三相统合陈述。与 agent preset 正交，多个 preset 可以跑同一个 self。",
   "author": "leolee9086",
   "repository": {
