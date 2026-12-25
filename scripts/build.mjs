@@ -79,6 +79,8 @@ try {
     bundle: true,
     format: "cjs",
     platform: "browser",
+    // 样式跟随客户端插件装卸，不依赖宿主提供静态资源目录。
+    loader: { ".css": "text" },
     // react 由 DSH 客户端运行时提供,不打进来。
     //
     // ⚠️ 用插件逐条接管,而不是 `external: ["react"]`。原因:
@@ -187,6 +189,7 @@ ${indented}
     ]) {
       fakeReact[key] = () => null;
     }
+      fakeReact.createElement = (type, props) => ({ type, props });
     try {
       const plugin = registered.factory((name) => {
         if (name === "react") return fakeReact;
@@ -194,6 +197,26 @@ ${indented}
       });
       if (plugin === null || typeof plugin !== "object" || typeof plugin.apply !== "function") {
         failures.push(`${CLIENT_SOURCE}: factory 返回的东西没有 apply —— 不是一个 Cordis 插件`);
+      } else {
+        // 只验证会话标题栏会漏掉首条消息。让真实入口执行注册，检查两个会话域。
+        const seats = new Map();
+        const dispose = [];
+        sandbox.document = { createElement: () => ({ remove() {} }), head: { append() {} } };
+        plugin.apply({
+          effect: start => { dispose.push(start()); },
+          slots: {
+            inject: (_name, start) => start(),
+            register: ({ name }, view) => { seats.set(name, view); return () => seats.delete(name); },
+          },
+        });
+        for (const name of ["conversation.hero.options", "conversation.session.header.utilities"]) {
+          const render = seats.get(name);
+          const entry = render?.({ sessionId: "blank-1" });
+          if (entry?.props?.id !== "blank-1" || entry.props.key !== "blank-1" || render({}) !== null) {
+            failures.push(`${name}: 人格入口必须绑定到插槽给出的会话，且不能写入未分配的会话`);
+          }
+        }
+        for (const stop of dispose.reverse()) stop?.();
       }
     } catch (error) {
       // 构建失败时 lib/ 保持原样(不落半成品),所以把这一份写到临时文件供诊断。

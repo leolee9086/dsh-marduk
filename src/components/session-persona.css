@@ -1,0 +1,72 @@
+/* 工作区和模式选择器同一行；标题栏则与右侧的更多菜单、提醒图标对齐。 */
+.mdk-seat, .mdk-dialog button {
+  appearance: none; display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; border: 0; font: inherit; color: inherit; background: transparent;
+  border-radius: var(--dsw-radius-sm, 8px); cursor: pointer; -webkit-app-region: no-drag;
+}
+.mdk-seat { position: relative; height: 28px; white-space: nowrap; }
+.mdk-seat svg, .mdk-list svg { flex: none; }
+.mdk-hero {
+  gap: 4px; padding: 0 8px; max-width: min(220px, 32vw); color: var(--dsw-alias-label-primary);
+  font-size: 13px; line-height: 20px; font-weight: 500;
+}
+.mdk-hero span, .mdk-list span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mdk-hero svg:last-child { color: var(--dsw-alias-label-caption); }
+.mdk-header { flex: none; width: 28px; padding: 0; border-radius: 50%; color: var(--dsw-alias-label-secondary); }
+.mdk-seat[data-fixed="true"] { color: var(--dsw-alias-label-primary); }
+.mdk-header[data-fixed="true"]::after {
+  content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--dsw-alias-button-primary-fill, currentColor); box-shadow: 0 0 0 1px var(--dsw-alias-bg-base);
+}
+.mdk-seat[aria-expanded="true"], .mdk-list button[aria-pressed="true"] { background: var(--dsw-alias-interactive-bg-active); }
+.mdk-seat:focus-visible, .mdk-dialog :is(button, input, textarea):focus-visible {
+  outline: 2px solid var(--dsw-alias-button-primary-fill, Highlight); outline-offset: -2px;
+}
+@media (hover: hover) {
+  .mdk-seat:hover, .mdk-dialog button:not(:disabled):hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .mdk-dialog .mdk-primary:not(:disabled):hover { background: var(--dsw-alias-button-primary-hover); }
+}
+
+/* 原生模态进入顶层，避免空白页输入框的层叠上下文裁切长正文。 */
+.mdk-dialog {
+  width: min(504px, calc(100vw - 32px)); max-width: none; max-height: none; box-sizing: border-box;
+  margin: auto; padding: 0; overflow: hidden; border: none; border-radius: 18px;
+  background: var(--dsw-alias-bg-base, Canvas); color: var(--dsw-alias-label-primary, CanvasText);
+  box-shadow: var(--dsw-elevation-prominent, 0 12px 48px #0002);
+  font: inherit; font-size: 14px; font-weight: 400; line-height: 1.5; white-space: normal; text-align: start;
+  user-select: text; -webkit-app-region: no-drag;
+}
+.mdk-dialog::backdrop { background: var(--dsw-alias-bg-mask-1, rgb(0 0 0 / 24%)); }
+.mdk-sheet { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); }
+.mdk-heading, .mdk-actions { display: flex; flex: none; align-items: center; gap: 8px; }
+.mdk-heading { justify-content: space-between; padding: 16px 16px 0 22px; }
+.mdk-heading h2 { margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; }
+.mdk-dialog .mdk-close { padding: 0; width: 28px; height: 28px; border-radius: 50%; color: var(--dsw-alias-label-secondary); }
+.mdk-dialog button:disabled { cursor: not-allowed; opacity: .45; }
+.mdk-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 22px 2px; }
+.mdk-content p { margin: 6px 0 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.mdk-content .mdk-status { margin: 0 0 12px; font-size: 13px; }
+.mdk-content [role="alert"] { color: var(--dsw-alias-label-danger, #d34a42); }
+.mdk-dialog input, .mdk-dialog textarea {
+  box-sizing: border-box; display: block; width: 100%; margin: 6px 0; border-radius: var(--dsw-radius-md, 12px);
+  color: inherit; font: inherit; background: transparent; border: 1px solid var(--dsw-alias-border-l3, #8885);
+  padding: 8px 12px; user-select: text;
+}
+.mdk-list { max-height: min(168px, 25dvh); overflow-y: auto; overscroll-behavior: contain; }
+.mdk-list button { width: 100%; padding: 0 10px; height: 38px; justify-content: start; gap: 9px; }
+.mdk-list small { margin-left: auto; color: var(--dsw-alias-label-caption); font-size: 12px; max-width: 35%; overflow: hidden; text-overflow: ellipsis; }
+.mdk-editor { display: block; margin-top: 16px; font-weight: 500; font-size: 13px; }
+.mdk-dialog textarea { resize: vertical; min-height: 100px; max-height: 50dvh; font-size: 14px; font-weight: 400; line-height: 22px; }
+.mdk-dialog :is(input, textarea)::placeholder { color: var(--dsw-alias-label-caption); }
+.mdk-actions { justify-content: flex-end; flex-wrap: wrap; padding: 16px 22px 20px; }
+.mdk-actions button { height: 36px; padding: 0 14px; border-radius: var(--dsw-radius-md, 12px); }
+.mdk-actions .mdk-reset { margin-right: auto; padding: 0 8px; color: var(--dsw-alias-label-secondary); }
+.mdk-actions .mdk-primary { background: var(--dsw-alias-button-primary-fill, #3574ed); color: var(--dsw-alias-label-primary-foreground, white); font-weight: 500; }
+@container (max-width: 400px) {
+  .mdk-hero { width: 46px; }
+  .mdk-hero span { display: none; }
+}
+@media (max-width: 420px) {
+  .mdk-actions { padding-inline: 12px; gap: 4px; }
+  .mdk-actions button { font-size: 13px; padding-inline: 9px; }
+}

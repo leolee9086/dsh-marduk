@@ -18,7 +18,8 @@
 //   参考实现:`dsh-context-care/lib/client.js`(先打包后套壳的产物)。
 
 import React from "react";
-import { PersonaText, PresetBindings, SessionPersona } from "./components/personas.tsx";
+import { HeroPersona, PersonaText, PresetBindings, SessionPersona } from "./components/personas.tsx";
+import personaStyles from "./components/session-persona.css";
 import { useForm, useStore } from "@tanstack/react-form";
 import { applyFormValues, fieldNameOf, toFormValues } from "./answers-form.js";
 import { AnswersForm } from "./components/answers-form.jsx";
@@ -609,6 +610,16 @@ export default {
   name: "dsh-marduk-client",
   inject: ["slots"],
   apply(ctx) {
+    // DSH 为已选工作区的空白会话提供独立 options 位，agentPreset 位留给内置模式选择。
+    // 两个入口都从插槽拿真实 sessionId，切换工作区时不会把草稿带给别的会话。
+    ctx.effect(() => {
+      const style = document.createElement("style");
+      style.textContent = personaStyles;
+      document.head.append(style);
+      return () => style.remove();
+    }, "dsh-marduk: session persona styles");
+    ctx.effect(() => ctx.slots.inject("conversation.hero.options", () => ctx.slots.register(
+      { name: "conversation.hero.options", id: "marduk-hero-persona", order: 52 }, HeroPersona)));
     ctx.effect(() => ctx.slots.inject("conversation.session.header.utilities", () => ctx.slots.register(
       { name: "conversation.session.header.utilities", id: "marduk-session-persona", order: 52 }, SessionPersona)));
     // 侧栏顶部那一格。id 就是 main 面板的 key——这是这套机制的全部约定。

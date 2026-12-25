@@ -134,63 +134,136 @@ export function PersonaText({ item, reload }: { item: Item; reload: () => Promis
   </details>;
 }
 
-export function SessionPersona({ sessionId }: { sessionId: string }) {
-  return <SessionEditor key={sessionId} id={sessionId} />;
+// 两个插槽都属于 session 域，首次可发送之前，空白会话已经有自己的 ID。
+interface SessionProps { sessionId: string }
+export function HeroPersona({ sessionId }: SessionProps) {
+  return sessionId ? <SessionEditor key={sessionId} id={sessionId} hero /> : null;
 }
-function SessionEditor({ id }: { id: string }) {
+export function SessionPersona({ sessionId }: SessionProps) {
+  return sessionId ? <SessionEditor key={sessionId} id={sessionId} hero={false} /> : null;
+}
+
+function IdentityIcon() {
+  return <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="8.5" cy="6.4" r="3.35" />
+    <path d="M2.5 16.6c0-3.1 2.7-5 6-5s6 1.9 6 5zM16 3.5v5m-2.5-2.5h5" />
+  </svg>;
+}
+
+const sessionUrl = (id: string) => `/marduk/session-persona.json?id=${encodeURIComponent(id)}`;
+function SessionEditor({ id, hero }: { id: string; hero: boolean }) {
+  const [current, remember] = useState<State>();
+  const [open, show] = useState(false);
+  // 标题栏在发送第一条消息时重新挂载，只取这条会话的固定状态，不扫描来源。
+  useEffect(() => {
+    if (open || current) return;
+    let live = true;
+    void getJson(sessionUrl(id)).then((value: State) => { if (live) remember(value); })
+      .catch((error: unknown) => { if (live) remember({ override: null, error: note(error) }); });
+    return () => { live = false; };
+  }, [id, open, current]);
+  const fixed = current?.override;
+  const label = fixed ? fixed.source || "自定义人格" : "会话人格";
+  const title = current?.error ? "会话人格 · 状态读取失败，点击重试"
+    : fixed ? `会话人格 · 已固定：${label}` : "会话人格 · 跟随预设";
+  return <>
+    <button type="button" className={`mdk-seat ${hero ? "mdk-hero" : "mdk-header"}`} data-fixed={!!fixed}
+      title={title} aria-label={title} aria-haspopup="dialog" aria-expanded={open} onClick={() => show(true)}>
+      <IdentityIcon />
+      {hero && <>
+        <span>{label}</span>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round"><path d="m4 6 4 4 4-4" /></svg>
+      </>}
+    </button>
+    {open && <PersonaDialog id={id} hero={hero} onState={remember} dismiss={() => show(false)} />}
+  </>;
+}
+
+// 草稿只活在对话框内。取消、换会话或卸载后，旧请求没有机会覆盖下一次打开的内容。
+function PersonaDialog({ id, hero, onState, dismiss }: {
+  id: string; hero: boolean; onState: (state: State) => void; dismiss: () => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<State>();
-  const [items, list] = useState<Item[]>([]);
+  const [items, list] = useState<Item[]>();
   const [text, edit] = useState("");
   const [key, choose] = useState("");
-  const [busy, lock] = useState(false);
+  const [filter, search] = useState("");
+  const [loading, preview] = useState(false);
+  const [saving, saveMode] = useState(false);
   const [error, report] = useState("");
-  async function run(work: () => Promise<void>) {
-    lock(true); report("");
-    try { await work(); } catch (e) { report(note(e)); } finally { lock(false); }
-  }
-  function open() {
-    dialog.current?.showModal(); setData(undefined); choose(""); edit("");
-    void run(async () => {
-      const state: State = await getJson(`/marduk/session-persona.json?id=${encodeURIComponent(id)}`);
-      setData(state); edit(state.override?.text ?? "");
-      const options: { personas: Item[] } = await getJson("/marduk/selves.json");
-      list(options.personas);
-    });
-  }
-  function select(value: string) {
-    choose("");
-    if (value) void run(async () => {
-      const doc: Body = await getJson(bodyUrl(value));
+  const [listError, reportList] = useState("");
+  useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    let live = true;
+    void getJson(sessionUrl(id)).then((state: State) => {
+      if (!live) return;
+      setData(state); onState(state); edit(state.override?.text ?? "");
+    }).catch((e: unknown) => { if (live) report(note(e)); });
+    // 来源故障不能挡住手写、查看已有的固定快照或恢复预设。
+    void getJson("/marduk/selves.json").then((value: { personas: Item[] }) => {
+      if (live) list(value.personas);
+    }).catch((e: unknown) => { if (live) reportList(note(e)); });
+    return () => { live = false; el.close(); };
+  }, [id, onState]);
+
+  async function select(item: Item) {
+    preview(true); report("");
+    try {
+      const doc: Body = await getJson(bodyUrl(item.key));
       if (doc.error) throw new Error(doc.error);
-      edit(doc.text); choose(value);
-    });
+      edit(doc.text); choose(item.key);
+    } catch (e) { report(note(e)); } finally { preview(false); }
   }
-  function save(clear: boolean) {
-    void run(async () => {
+  async function save(clear: boolean) {
+    saveMode(true); report("");
+    try {
+      // 保持模态直到服务端落盘；不会让首轮抢在确认请求前发出去。
       const result: State = await postJson("/marduk/session-persona.json", { id, override: clear ? null : { key, text } });
       if (result.error) throw new Error(result.error);
-      setData(result); dialog.current?.close();
-    });
+      onState(result); dismiss();
+    } catch (e) { report(note(e)); } finally { saveMode(false); }
   }
-  return <>
-    <button type="button" title="覆盖当前会话的人格描述" onClick={open} disabled={busy}>会话人格{data?.override ? " · 已固定" : ""}</button>
-    <dialog ref={dialog} aria-label="当前会话人格" style={{ width: "min(540px, 85vw)", color: "CanvasText", background: "Canvas", border: "1px solid #8887", borderRadius: 12 }}>
-      <h3>当前会话人格</h3>
-      <p>{data?.reason ?? (data?.override ? `已固定：${data.override.source ?? "自定义正文"}` : "当前跟随预设")} · {id}</p>
-      <select aria-label="选择人格来源" style={inputStyle} value={key} onChange={e => select(e.target.value)} disabled={busy}>
-        <option value="">自定义正文</option>
-        {items.map(item => <option key={item.key} disabled={!!item.error} value={item.key}>{item.name} · {item.source.provider} / {item.source.format}</option>)}
-      </select>
-      <textarea rows={12} style={{ ...inputStyle, marginTop: 10 }} aria-label="人格描述" value={text}
-        disabled={busy} onChange={e => { choose(""); edit(e.target.value); }} />
-      <p>确认后从下一轮固定这段文字。原始档案、会话主体和工具权限保持原样。</p>
-      {error && <p role="alert">{error}</p>}
-      <div style={{ display: "flex", gap: 8, justifyContent: "end" }}>
-        <button disabled={busy || !data?.override} onClick={() => save(true)}>恢复跟随预设</button>
-        <button onClick={() => dialog.current?.close()}>取消</button>
-        <button disabled={busy || !data || !!data.reason || !text.trim()} onClick={() => save(false)}>固定到本会话</button>
+  const busy = !data || loading || saving;
+  const matches = items?.filter(item => `${item.name} ${item.source.provider}`.toLowerCase().includes(filter.trim().toLowerCase()));
+  const selected = items?.find(item => item.key === key);
+  const fixed = data?.override;
+  const unchanged = !key && fixed?.text === text;
+  return <dialog ref={dialog} aria-label="会话人格" className="mdk-dialog"
+    onCancel={event => { event.preventDefault(); if (!saving) dismiss(); }}
+    onClick={event => { if (!saving && event.target === event.currentTarget) dismiss(); }}>
+    <div className="mdk-sheet">
+      <div className="mdk-heading">
+        <h2>会话人格</h2>
+        <button type="button" className="mdk-close" disabled={saving} onClick={dismiss} aria-label="关闭">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.5"><path d="m3.5 3.5 9 9m-9 0 9-9" /></svg>
+        </button>
       </div>
-    </dialog>
-  </>;
+      <div className="mdk-content">
+        <p className="mdk-status">{!data ? (error ? "读取会话失败" : "正在读取…") : fixed ? `已固定 · ${fixed.source || "自定义人格"}` : "当前跟随预设"}</p>
+        {items && items.length > 5 && <input type="search" aria-label="搜索人格" placeholder="搜索名称或来源" value={filter} onChange={e => search(e.target.value)} />}
+        <div className="mdk-list" role="group" aria-label="选择人格来源">
+          {matches?.map(item => <button key={item.key} type="button" title={item.error || item.name}
+            aria-pressed={item.key === key} disabled={busy || !!item.error || !!data?.reason} onClick={() => void select(item)}>
+            <IdentityIcon /><span>{item.name}</span><small>{item.error ? "不可用" : item.source.provider}</small>
+            {item.key === key && <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m2.5 8.5 3.5 3.5 7.5-8" /></svg>}
+          </button>)}
+          {!matches?.length && <p>{listError || (!items ? "正在载入来源…" : items.length ? "没有匹配的人格" : "暂无人格来源，可以在下方直接填写。")}</p>}
+        </div>
+        <label className="mdk-editor">
+          <span>{loading ? "正在载入正文…" : selected ? "预览与编辑" : "人格描述"}</span>
+          <textarea aria-label="人格描述" placeholder="选择上方的人格，或直接写下这次会话要使用的描述…" rows={6}
+            disabled={busy || !!data?.reason} value={text} onChange={e => { choose(""); edit(e.target.value); report(""); }} />
+        </label>
+        <p>{hero ? "从第一条消息起" : "从下一轮起"}，仅本会话使用这段文字。编辑不会改动原文。</p>
+        {(error || data?.reason) && <p role="alert">{error || data?.reason}</p>}
+      </div>
+      <div className="mdk-actions">
+        {fixed && <button type="button" className="mdk-reset" disabled={busy} onClick={() => void save(true)}>恢复跟随预设</button>}
+        <button type="button" disabled={saving} onClick={dismiss}>取消</button>
+        <button type="button" className="mdk-primary" disabled={busy || !!data?.reason || !text.trim() || unchanged} onClick={() => void save(false)}>{saving ? "保存中…" : "固定到本会话"}</button>
+      </div>
+    </div>
+  </dialog>;
 }
