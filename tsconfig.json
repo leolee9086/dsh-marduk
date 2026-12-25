@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2023", "module": "NodeNext", "strict": true, "skipLibCheck": true,
+    "allowJs": true, "checkJs": false, "jsx": "react", "noEmit": true,
+    "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "noImplicitOverride": true
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "test/**/*.ts"]
+}

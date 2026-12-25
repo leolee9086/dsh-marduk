@@ -34,8 +34,9 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "test": "node --test test/*.test.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "pnpm run typecheck && node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs test/*.test.ts",
     "check": "node --check lib/host.js && node --check lib/self.js && node --check lib/selves.js && node --check lib/routes.js && node --check lib/loopback.js && node --check lib/client.js",
     "prepack": "pnpm run test && pnpm run build"
   },
@@ -47,7 +48,11 @@
     "js-yaml": "^4.1.0"
   },
   "devDependencies": {
-    "esbuild": "^0.25.0"
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "esbuild": "^0.25.0",
+    "typescript": "~5.9.3"
   },
   "dsh": {
     "bundle": {

@@ -66,6 +66,20 @@ export function createMardukRoutes({ service, log }) {
           json(res, 415, { error: "需要 JSON 请求" });
           return;
         }
+        if (route === "/persona.json" && req.method === "GET") {
+          json(res, 200, service.persona(url.searchParams.get("key"))); return;
+        }
+        if (route === "/persona.json" && req.method === "POST") {
+          const { key, text, revision } = await readJsonBody(req);
+          json(res, 200, await service.writePersona(key, text, revision)); return;
+        }
+        if (route === "/session-persona.json" && req.method === "GET") {
+          json(res, 200, service.sessionPersona(url.searchParams.get("id"))); return;
+        }
+        if (route === "/session-persona.json" && req.method === "POST") {
+          const { id, override } = await readJsonBody(req);
+          json(res, 200, await service.setSessionPersona(id, override)); return;
+        }
         if (route === "/refresh.json" && req.method === "POST") {
           json(res, 200, await service.refresh());
           return;

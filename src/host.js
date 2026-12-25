@@ -1,14 +1,10 @@
 // lib/host.js —— dsh-marduk 的宿主入口
-// 本地档案和明确授权的思源块共用一份身份索引；注入版本独立于编辑版本。
-
-import { readFile, readdir, mkdir, writeFile } from "node:fs/promises";
+// 人格来源由提供者注册；主体身份、预设注入与会话覆盖互相独立。
 import { homedir } from "node:os";
 import { join } from "node:path";
-import yaml from "js-yaml";
-
 import { PERSPECTIVES, PERSPECTIVE_NOTES, identityOf, toSelfDocument, validateSelf } from "./self.js";
-import { SELF_FILE, loadSelves, indexSelf } from "./selves.js";
-import { sourceMap, readSource, writeSource } from "./siyuan.js";
+import { createRegistry, SELF } from "./providers.ts";
+import { sessionPersonas } from "./session-persona.ts";
 import { createPublication } from "./publication.js";
 import { publishedStore } from "./published-store.js";
 import { listQuestionnaires, questionnaireItems, registerQuestionnaire, scoreQuestionnaire } from "./questionnaires.js";
@@ -54,19 +50,6 @@ function resolveRoot(config) {
   return join(home !== "" ? home : join(homedir(), ".dsh"), DEFAULT_ROOT_DIRECTORY);
 }
 
-/**
- * 装载一次,并压成服务要的那份摘要。
- * @param root - selves 根目录。
- * @returns `{ root, selves, byPreset, problems }`。
- */
-async function reload(root, sources) {
-  return await loadSelves({
-    root, reserved: sources,
-    readFile,
-    readdir,
-    parseYaml: (text) => yaml.load(text),
-  });
-}
 
 /**
  * 装载插件。
@@ -75,11 +58,9 @@ async function reload(root, sources) {
  */
 export async function apply(ctx, config = {}) {
   const root = resolveRoot(config);
-  const sources = sourceMap(config.siyuan);
+  const overrides = await sessionPersonas(root);
   const store = config.injection?.enabled === true ? await publishedStore(root) : undefined;
   const publication = createPublication(config.injection, Date.now, store);
-  const pollMs = config.pollMs ?? 60000;
-  if (!Number.isInteger(pollMs) || pollMs < 5000 || pollMs > 2147483647) throw new Error("pollMs 应在 5000 至 2147483647 之间");
   const lifetime = new AbortController();
   const requestSignal = () => AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)]);
   // 同一进程的刷新和表单保存串行，防止旧读取晚到覆盖刚保存的版本。
@@ -92,27 +73,16 @@ export async function apply(ctx, config = {}) {
   registerQuestionnaire(createDndAdapter());
   registerQuestionnaire(createCharaAdapter());
   let loaded;
-  const latest = new Map();
-  async function refresh(readRemote = true) {
-    const next = await reload(root, sources);
-    const api = ctx.get("siyuan");
-    if (readRemote) await Promise.all([...sources].map(async ([id, source]) => {
-      try {
-        const entry = await readSource(api, source, requestSignal());
-        latest.set(id, entry);
-      } catch (error) {
-        // 临时离线或手写中的半份 YAML 不能覆盖上一次通过校验的版本。
-        latest.set(id, { ...latest.get(id), error: error.message });
-      }
-    }));
+  const refreshing = new Set();
+  const registry = createRegistry(root, id => {
+    if (refreshing.has(id) || lifetime.signal.aborted) return;
+    refreshing.add(id);
+    void exclusive(async () => { refreshing.delete(id); await refresh(id); })
+      .catch(error => ctx.logger?.warn?.(`人格来源 ${id}：${error.message}`));
+  });
+  async function refresh(only) {
+    const next = await registry.load(requestSignal(), only);
     lifetime.signal.throwIfAborted();
-    for (const [id, source] of sources) {
-      const item = latest.get(id);
-      if (item?.error) next.problems.push({ selfId: id, field: "思源",
-        message: item.error + (item.self ? "（暂用上次有效版本）" : "") });
-      if (item?.self) indexSelf(next, { ...item.self, revision: item.revision,
-        source: { kernelId: source.kernelId, blockId: source.blockId } });
-    }
     publication.update(next);
     loaded = next;
   }
@@ -121,7 +91,8 @@ export async function apply(ctx, config = {}) {
 
   /** 把装载结果压成给外面看的形状——不把内部的 Map 直接漏出去。 */
   const summary = () => ({
-    root,
+    root, providers: registry.capabilities(),
+    personas: [...loaded.personas].map(([key, { name, source, error }]) => ({ key, name, source, error })),
     injection: publication.enabled ? publication.status() : null,
     selves: [...loaded.selves.values()].map((self) => ({
       id: self.subject.id,
@@ -138,6 +109,30 @@ export async function apply(ctx, config = {}) {
   });
 
   const service = {
+    registerPersonaProvider: registry.register,
+    persona(key) {
+      const item = loaded.personas.get(key);
+      if (!item) throw new Error("人格来源不可用");
+      return { ...item };
+    },
+    writePersona(key, text, revision) {
+      return exclusive(async () => {
+        const { source } = service.persona(key);
+        if (source.format === SELF) throw new Error("请用档案表单编辑结构化人格");
+        await registry.write(source, text, revision, requestSignal());
+        await refresh("local");
+        return service.persona(key);
+      });
+    },
+    sessionPersona: overrides.state,
+    setSessionPersona(id, input) {
+      return exclusive(async () => {
+        const item = input?.key ? service.persona(input.key) : undefined;
+        if (item && (item.error || item.text !== input.text)) throw new Error("来源已变化，请重新预览");
+        await overrides.set(id, input === null ? null : { text: input?.text, source: item?.name });
+        return overrides.state(id);
+      });
+    },
     /** selves 根目录。 */
     get root() {
       return root;
@@ -242,7 +237,8 @@ export async function apply(ctx, config = {}) {
       return exclusive(async () => {
         await refresh();
         const binding = loaded.byPreset.get(preset);
-        if (latest.get(binding?.selfId)?.error) throw new Error("思源不可用，请刷新后确认");
+        const source = loaded.textPresets.get(preset)?.source ?? loaded.selves.get(binding?.selfId)?.source;
+        if (source && loaded.personas.get(JSON.stringify([source.provider, source.id]))?.error) throw new Error("来源不可用，请刷新后确认");
         publication.publish(preset, candidate);
         return summary();
       });
@@ -344,19 +340,12 @@ export async function apply(ctx, config = {}) {
         };
       }
       return exclusive(async () => {
-        const source = sources.get(selfId);
-        if (source) {
-          if (!revision) return { ok: false, problems: [{ field: "思源", message: "请先载入原块再编辑" }] };
-          const entry = await writeSource(ctx.get("siyuan"), source, result.self, revision, requestSignal());
-          latest.set(selfId, entry);
-        } else {
-          if (revision) throw new Error("思源绑定已移除，请重新打开档案");
-          const directory = join(root, selfId);
-          await mkdir(directory, { recursive: true });
-          await writeFile(join(directory, SELF_FILE), yaml.dump(toSelfDocument(result.self), { lineWidth: -1 }), "utf8");
-        }
-        await refresh(false);
-        return { ok: true, revision: latest.get(selfId)?.revision };
+        const remote = loaded.selves.get(selfId)?.source;
+        if (!remote && revision) throw new Error("来源已卸载，请重新打开档案");
+        const source = remote ?? { provider: "local", id: selfId, format: SELF };
+        const rev = await registry.write(source, toSelfDocument(result.self), revision ?? "", requestSignal());
+        await refresh("local");
+        return { ok: true, revision: remote ? rev : undefined };
       });
     },
 
@@ -375,33 +364,17 @@ export async function apply(ctx, config = {}) {
   };
 
   // 先校验问卷和来源，再对其他插件公开索引。
-  const initial = ctx.get("siyuan");
   await refresh();
-  if (sources.size) {
-    let first = initial;
-    ctx.inject(["siyuan"], scope => {
-      let timer, stopped = false;
-      const schedule = () => {
-        if (!stopped) { timer = setTimeout(tick, pollMs); timer.unref?.(); }
-      };
-      const tick = () => service.refresh().catch(error => {
-        if (!stopped) ctx.logger?.warn?.(`人格刷新失败：${error.message}`);
-      }).finally(schedule);
-      scope.effect(() => {
-        if (first && scope.get("siyuan") === first) schedule(); else tick();
-        first = undefined;
-        return () => { stopped = true; clearTimeout(timer); };
-      });
-    });
-  }
   ctx.provide("marduk", service);
   ctx.effect(() => () => lifetime.abort(), "dsh-marduk.sources");
-  if (publication.enabled) ctx.inject(["systemPrompt"], scope => {
+  ctx.inject(["systemPrompt"], scope => {
+    scope.on("system-prompt/assemble", overrides.assemble);
+    if (!publication.enabled) return;
     scope.get("systemPrompt").section({
       name: "marduk:persona", order: 90, interpolate: false,
-      text: ({ agent, signal }) => {
-        const session = agent?.session;
-        if (!session) return "";
+      text: context => {
+        const { session, signal } = context;
+        if (!session || overrides.active(context)) return "";
         const preset = ctx.get("sessionProjections")?.stateOf(session, "agentPreset");
         return publication.text(preset === undefined ? session.header.agentPreset : preset, signal);
       },

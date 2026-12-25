@@ -12,7 +12,7 @@ export function changedSpan(previous, next) {
   return Math.max(a.length, b.length) - start - end;
 }
 
-function render(self, filter) {
+export function render(self, filter = undefined) {
   const statements = self.statements;
   const qa = statements.qa.filter(item =>
     (!filter?.perspectives || filter.perspectives.includes(item.perspective)) &&
@@ -51,13 +51,16 @@ export function createPublication(options = {}, now = Date.now, store) {
   return {
     enabled,
     // 绑定或过滤范围改变时不能沿用旧身份、旧视角。撤销绑定立即失效。
-    update({ selves, byPreset }) {
+    update({ selves, byPreset, textPresets = new Map() }) {
       if (!enabled) return;
-      for (const id of slots.keys()) if (!byPreset.has(id)) slots.delete(id);
-      for (const [id, { selfId, filter }] of byPreset) {
+      const presets = new Set([...byPreset.keys(), ...textPresets.keys()]);
+      for (const id of slots.keys()) if (!presets.has(id)) slots.delete(id);
+      for (const id of presets) {
+        const { selfId, filter } = byPreset.get(id) ?? {};
         const self = selves.get(selfId);
-        const key = JSON.stringify([id, selfId, self.source, filter]);
-        const candidate = render(self, filter);
+        const direct = textPresets.get(id);
+        const key = JSON.stringify([id, selfId, direct?.source ?? self?.source, filter]);
+        const candidate = direct?.text ?? render(self, filter);
         const old = slots.get(id);
         if (old?.key !== key) {
           const saved = store?.get(key);

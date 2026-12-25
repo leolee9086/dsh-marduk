@@ -20,7 +20,7 @@ DSH 插件：管理 **self 维度**——主体身份、大五人格样本、以
 
 ```sh
 # 在 DSH Web profile 目录（默认 ~/.dsh/profiles/web）
-pnpm add 'github:leolee9086/dsh-marduk#v0.1.0'
+pnpm add 'github:leolee9086/dsh-marduk#main'  # 需要私有仓库读取权限
 ```
 
 然后在 profile 的 `cordis.patch.yml` 里挂上：
@@ -42,28 +42,39 @@ pnpm add 'github:leolee9086/dsh-marduk#v0.1.0'
 `root` 默认是 `<DSH_HOME>/.selves`，与 `.agent-presets/` 平级——因为它是另一个维度。
 目录名必须和 `subject.id` 一致。
 
-## 思源人格与注入版本
+## 每个普通会话可以单独固定人格
 
-在思源新建独立的 `yaml` 代码块，填入以下内容，复制**代码块**的 ID。只选受信任的人才能修改的块。
+在会话标题栏点 **会话人格**，直接输入文本，或从来源列表载入一段人格描述。预览后点 **固定到本会话**。这会固定当时的文本，来源后续编辑和预设切换都不会改变它。点 **恢复跟随预设** 可撤销。
 
-```yaml
-schemaVersion: DSH-SELF-v1
-subject: {id: demo, name: 示例, type: ai_agent}
-statements:
-  integrated: 我习惯先读项目说明。
-  qa: []
-presets: [my-preset]
+- 从下一轮组装开始生效。按 Session ID 保存在 `<root>/.marduk-overrides.json`（明文；请保护和发布记录所在目录）。会话归档后仍保留记录，需删除时先恢复跟随预设。
+- 只替换宿主的 `deployment:persona-prefix`、`deployment:persona-suffix` 和 Marduk 人格段。保留其它系统段、上下文、工具和主体身份。子代理和侧会话跳过覆盖；回退产生的新会话使用自己的 ID。
+- 独立于预设自动注入开关。`complete: true` 会锁定整个系统提示，宿主忽略中间件变换，面板在首次组装后提示这一限制。
+
+## 人格来源接口
+
+Marduk 负责制式解释、身份与视角、预设发布及会话覆盖。来源插件负责发现、解析存储载体、授权、读写、冲突检查和刷新通知。原先的 `siyuan`、`pollMs` 选项已移到思源插件的 `personas` 配置。
+
+```js
+ctx.inject(["marduk"], scope => {
+  scope.effect(() => scope.get("marduk").registerPersonaProvider({
+    id: "handbook",
+    formats: { read: ["text", "markdown"] },
+    list: () => [{ id: "editor", name: "编辑", format: "text", presets: ["my-preset"] }],
+    async read(id, signal) { return { revision: "1", content: "我擅长简洁写作。" }; },
+  }));
+});
 ```
 
-Marduk 宿主插件 `config` 示例，替换实际核心、块和预设 ID。`presets` 是可绑定的范围，文档内的 `presets` 才是实际绑定。
+- 以 `(provider.id, item.id)` 标识来源条目。`formats.read` 声明支持的任意非空子集；`formats.write` 可省略，或取 read 子集，同时实现 `write(id, { format, revision, content }, signal)` 并返回写后读回的 `{ content, revision }`。条目可以声明 `writable: false`。`subscribe(invalidate)` 返回解绑函数，注册函数也返回卸载函数。
+- `text` 和 `markdown` 直接返回字符串，`presets` 是生效的绑定。正文优先于同预设的结构化自述，主体仍由 Self 身份索引决定。来源可以只用于手动选择。
+- `DSH-SELF-v1` 返回反序列化后的对象。描述符的 `selfId` 必须吻合，`presets` 为档案可声明的预设白名单。按视角、标签共同过滤问答，统合描述共享。本地 `local` 内置提供者保留现有目录和编辑器。
+- 通过 `snapshot().providers`、`snapshot().personas` 获取能力与目录。`persona(key)` 取最终文本，`sessionPersona(id)` 读覆盖状态，`setSessionPersona(id, { text })` 设置，传 `null` 清除。
+
+## 预设注入与缓存
+
+Marduk 插件的 `config`，默认关闭自动注入：
 
 ```yaml
-siyuan:
-  - selfId: demo
-    kernelId: my-kernel
-    blockId: 20261216000000-abc1234
-    presets: [my-preset]
-pollMs: 60000
 injection:
   enabled: true
   intervalMs: 3600000
@@ -71,10 +82,6 @@ injection:
   maxChars: 512
 ```
 
-- 通过 `dsh-plugin-siyuan` 的 `siyuan.invoke` 访问。后台无 Agent 代答审批，连接管理需已允许指定核心的 `getBlockKramdown`，表单写回另需 `updateBlock`。也可只在思源编辑。
-- “人格预设 → 刷新来源”立即读取；自动刷新默认 60 秒，最短 5 秒。思源主体不回退到同名本地旧档。首次失败不注入；断线或 YAML 校验失败时保留进程内上次有效档案并提示。撤销绑定应设 `presets: []` 并刷新，不要只删块。
-- “新建”仍建本地档案。思源档案在面板修改后自动写回原代码块，重新序列化 YAML（注释和未知字段不保留），不替换整篇笔记。写前比较版本，写后读回，非原子比较写。冲突时保留草稿，刷新后合并。
-- `injection.enabled` 默认关闭。打开后按预设注入绑定的本地及思源人格，与已有系统段并列，不改原预设。视角和标签一起过滤问答，统合自述和大五摘要共享。避免重复配置同一段人格。
 - 首次加载即建立基准。比较已发布和候选提示，去掉公共首尾，取剩余较长一段的 Unicode 码点数；分散修改包含中间未动文字。小于下限累计，超过上限待确认，区间内达到间隔后下轮生效。面板可预览并手动提前发布；同一轮共享 signal 时不更换版本。
 - 按预设、主体、来源和过滤范围隔离；变更范围不沿用旧侧面。`<root>/.marduk-published.json` 保存已发布文本和时间，需像人格档案一样保护。重启不绕过大改确认；无有效来源时不凭快照恢复身份。仅约束提示变化，不保证模型服务缓存命中。
 

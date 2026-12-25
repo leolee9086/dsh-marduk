@@ -29,7 +29,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import vm from "node:vm";
 
-import { build } from "esbuild";
+import { build, transform } from "esbuild";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const src = join(root, "src");
@@ -44,7 +44,7 @@ async function listHostSources(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const full = join(directory, entry.name);
     if (entry.isDirectory()) out.push(...await listHostSources(full));
-    else if (entry.isFile() && entry.name.endsWith(".js")) out.push(relative(src, full));
+    else if (entry.isFile() && /[.][jt]s$/.test(entry.name)) out.push(relative(src, full));
   }
   return out.sort();
 }
@@ -227,7 +227,7 @@ ${indented}
   for (const file of inputs) {
     // 只查我们自己的源码;node_modules 里的依赖不归我们管。
     if (file.includes("node_modules")) continue;
-    if (!file.endsWith(".jsx") && !file.endsWith(".js")) continue;
+    if (!/[.][jt]sx?$/.test(file)) continue;
 
     const text = readFileSync(file, "utf8");
     for (const [name, needed] of [["h", /<[A-Za-z/>]/.test(text)], ["Fragment", text.includes("<>")]]) {
@@ -251,12 +251,17 @@ if (failures.length > 0) {
 await rm(lib, { recursive: true, force: true });
 await mkdir(lib, { recursive: true });
 for (const file of hostFiles) {
-  const target = join(lib, file);
+  const target = join(lib, file.replace(/[.]ts$/, ".js"));
   await mkdir(dirname(target), { recursive: true });
-  await cp(join(src, file), target);
+  // Node 22 直接加载源码，发布包只含 ESM JavaScript。
+  if (file.endsWith(".ts") || file === "host.js") {
+    const code = await readFile(join(src, file), "utf8");
+    const js = file.endsWith(".ts") ? (await transform(code, { loader: "ts", target: "node22" })).code : code;
+    await writeFile(target, js.replaceAll('.ts"', '.js"'));
+  } else await cp(join(src, file), target);
 }
 await writeFile(join(lib, CLIENT_TARGET), clientCode, "utf8");
 
-console.log(`构建完成:${hostFiles.length} 个宿主文件(逐字节拷贝)+ ${CLIENT_TARGET}(esbuild 编译) → lib/`);
+console.log(`构建完成：${hostFiles.length} 个宿主文件 + ${CLIENT_TARGET} → lib/`);
 for (const file of hostFiles) console.log(`  ${file}`);
 console.log(`  ${CLIENT_SOURCE} → ${CLIENT_TARGET}  (${clientCode.length} 字节)`);

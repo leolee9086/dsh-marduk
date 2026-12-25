@@ -1,2 +1,6 @@
 node_modules/
 *.tgz
+.refs/
+answers-*.json
+shot-*.png
+.marduk-*.json

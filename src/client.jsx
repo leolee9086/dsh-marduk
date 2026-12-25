@@ -18,6 +18,7 @@
 //   参考实现:`dsh-context-care/lib/client.js`(先打包后套壳的产物)。
 
 import React from "react";
+import { PersonaText, SessionPersona } from "./components/personas.tsx";
 import { useForm, useStore } from "@tanstack/react-form";
 import { applyFormValues, fieldNameOf, toFormValues } from "./answers-form.js";
 import { AnswersForm } from "./components/answers-form.jsx";
@@ -90,7 +91,7 @@ function writeConvergenceDraft(selfId, session) {
 /** 列表视图:有哪些 self。 */
 
 /** 列表视图:有哪些 self。 */
-function SelfList({ data, onOpen, onCreate, onRefresh, onPublish }) {
+function SelfList({ data, onOpen, onCreate, onRefresh, onPublish, reload }) {
   return (
     <div style={S.page}>
       <div style={S.head}>
@@ -103,6 +104,8 @@ function SelfList({ data, onOpen, onCreate, onRefresh, onPublish }) {
         <button style={S.button} onClick={onCreate}>+ 新建</button>
       </div>
 
+      {data.personas.filter(item => item.source.format !== "DSH-SELF-v1").map(item =>
+        <PersonaText key={item.key} item={item} reload={reload} />)}
       {data.injection?.filter(item => item.delta > 0).map(item => (
         <details key={item.preset} style={S.card}>
           <summary>{item.preset} · 变化跨度 {item.delta} 字 · {item.state === "review"
@@ -120,7 +123,7 @@ function SelfList({ data, onOpen, onCreate, onRefresh, onPublish }) {
             <span style={S.name}>{self.name}</span>
             <span style={S.tag}>{self.id}</span>
             <span style={S.tag}>{self.type}</span>
-            {self.source && <span style={S.tag}>思源 · {self.source.kernelId}</span>}
+            {self.source && <span style={S.tag}>{self.source.provider} · {self.source.writable ? "可编辑" : "只读"}</span>}
             {self.role ? <span style={S.tag}>{self.role}</span> : null}
           </div>
           <div style={{ ...S.dim, marginTop: "6px" }}>
@@ -171,6 +174,9 @@ function SelfEditor({ selfId, onBack, onSaved }) {
   }, [selfId]);
   if (error) return <div style={S.page}><button style={S.button} onClick={onBack}>← 列表</button>{error}</div>;
   if (doc === null) return <div style={S.page}><p style={S.dim}>载入中…</p></div>;
+  if (doc.source && !doc.source.writable) return <div style={S.page}>
+    <button style={S.button} onClick={onBack}>← 列表</button> {doc.source.provider} · 只读档案
+    <pre style={{ whiteSpace: "pre-wrap" }}>{JSON.stringify(doc, null, 2)}</pre></div>;
   return <SelfForm selfId={selfId} doc={doc} setDoc={setDoc} onBack={onBack} onSaved={onSaved} />;
 }
 
@@ -473,7 +479,7 @@ function SelfForm({ selfId, doc, setDoc, onBack, onSaved }) {
     <div style={S.page}>
       <div style={S.head}>
         <button style={S.button} disabled={saveState === "saving"} onClick={onBack}>← 列表</button>
-        {doc.source && <span style={S.dim}>思源 · {doc.source.blockId}</span>}
+        {doc.source && <span style={S.dim}>{doc.source.provider} · {doc.source.id}</span>}
         <h3 style={S.title}>{doc.subject.name}</h3>
         <span style={S.dim}>{selfId} · {doc.subject.type}</span>
         <span style={{ flex: 1 }} />
@@ -594,7 +600,7 @@ function PersonaPanel() {
     return <SelfEditor selfId={opened} onBack={() => setOpened(null)} onSaved={reload} />;
   }
   if (data === null) return <div style={S.page}><p style={S.dim}>载入中…</p></div>;
-  return <SelfList data={data} onOpen={setOpened} onCreate={create} onRefresh={() => sync("refresh")}
+  return <SelfList data={data} reload={reload} onOpen={setOpened} onCreate={create} onRefresh={() => sync("refresh")}
     onPublish={({ preset, candidate }) => sync("publish", { preset, candidate })} />;
 }
 
@@ -602,6 +608,8 @@ export default {
   name: "dsh-marduk-client",
   inject: ["slots"],
   apply(ctx) {
+    ctx.effect(() => ctx.slots.inject("conversation.session.header.utilities", () => ctx.slots.register(
+      { name: "conversation.session.header.utilities", id: "marduk-session-persona", order: 52 }, SessionPersona)));
     // 侧栏顶部那一格。id 就是 main 面板的 key——这是这套机制的全部约定。
     ctx.effect(() => ctx.slots.inject("sidebar.panellist", () => ctx.slots.register(
       { name: "sidebar.panellist", id: "persona", order: 10, label: () => "人格预设" },

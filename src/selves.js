@@ -95,8 +95,6 @@ export async function loadSelves(options) {
   }
 
   for (const name of selfDirectories(entries)) {
-    // 明确绑定到思源的主体不从旧本地副本回退。
-    if (options.reserved?.has(name)) continue;
     const directory = join(root, name);
     const document = await readSelfDocument(directory, readFile, parseYaml);
     if (document.error !== undefined) {
