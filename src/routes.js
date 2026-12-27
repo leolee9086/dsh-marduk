@@ -74,11 +74,11 @@ export function createMardukRoutes({ service, log }) {
           json(res, 200, await service.writePersona(key, text, revision)); return;
         }
         if (route === "/session-persona.json" && req.method === "GET") {
-          json(res, 200, service.sessionPersona(url.searchParams.get("id"))); return;
+          json(res, 200, service.sessionPersona(url.searchParams.get("id"), url.searchParams.get("preset"))); return;
         }
         if (route === "/session-persona.json" && req.method === "POST") {
-          const { id, override } = await readJsonBody(req);
-          json(res, 200, await service.setSessionPersona(id, override)); return;
+          const { id, override, preset } = await readJsonBody(req);
+          json(res, 200, await service.setSessionPersona(id, override, preset)); return;
         }
         if (route === "/settings.json" && req.method === "POST") {
           json(res, 200, await service.configure(await readJsonBody(req))); return;
@@ -88,8 +88,8 @@ export function createMardukRoutes({ service, log }) {
           return;
         }
         if (route === "/publish.json" && req.method === "POST") {
-          const { preset, candidate } = await readJsonBody(req);
-          json(res, 200, await service.publish(preset, candidate));
+          const { preset, candidate, channel } = await readJsonBody(req);
+          json(res, 200, await service.publish(preset, candidate, channel));
           return;
         }
         if (route === "/selves.json" && req.method === "GET") {

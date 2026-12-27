@@ -15,7 +15,8 @@ test("完整系统段由宿主锁定；临时覆盖不影响其他会话或上�
   assert.equal(await sessions.assemble(input, context, async () => input), input);
   await assert.rejects(sessions.set("a", { text: "new" }), /complete/);
   await sessions.set("b", { text: "new" });
-  assert.equal(sessions.state("b").override?.text, "new");
+  const value = sessions.state("b").override;
+  assert.equal(value?.mode === "text" && value.text, "new");
 });
 
 test("多来源相同条目 ID 独立；非法绑定无法抢占预设", async t => {

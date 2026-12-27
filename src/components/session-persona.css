@@ -46,6 +46,11 @@
 .mdk-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 22px 2px; }
 .mdk-content p { margin: 6px 0 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .mdk-content .mdk-status { margin: 0 0 12px; font-size: 13px; }
+.mdk-version { display: flex; gap: 3px; padding: 3px; margin: 10px 0 4px; border-radius: 10px; background: var(--dsw-alias-interactive-bg-hover, #8881); }
+.mdk-version button, .mdk-dialog .mdk-original { flex: 1; cursor: pointer; font: inherit; font-size: 13px; line-height: 28px; color: var(--dsw-alias-label-secondary); padding: 0 10px; border: 0; background: transparent; border-radius: 8px; justify-content: center; }
+.mdk-version button[aria-pressed="true"] { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base, Canvas); box-shadow: 0 1px 4px #0001; }
+.mdk-version button:hover, .mdk-dialog .mdk-original:hover { background: var(--dsw-alias-interactive-bg-active, #8882); }
+.mdk-dialog .mdk-original { margin: 0 0 6px; font-size: 12px; }
 .mdk-content [role="alert"] { color: var(--dsw-alias-label-danger, #d34a42); }
 .mdk-dialog input, .mdk-dialog textarea {
   box-sizing: border-box; display: block; width: 100%; margin: 6px 0; border-radius: var(--dsw-radius-md, 12px);

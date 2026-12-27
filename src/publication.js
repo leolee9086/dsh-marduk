@@ -48,6 +48,7 @@ export function createPublication(options = {}, now = Date.now, store) {
     slot.delta = 0;
     return "current";
   }
+  // 完整来源以 channel 为发布单位；带 filter 的档案仍按原有侧面隔离。
   return {
     enabled,
     // 绑定或过滤范围改变时不能沿用旧身份、旧视角。撤销绑定立即失效。
@@ -59,14 +60,14 @@ export function createPublication(options = {}, now = Date.now, store) {
         const { selfId, filter } = byPreset.get(id) ?? {};
         const self = selves.get(selfId);
         const direct = textPresets.get(id);
-        const key = JSON.stringify([id, selfId, direct?.source ?? self?.source, filter]);
+        const key = direct?.channel ?? JSON.stringify([id, selfId, direct?.source ?? self?.source, filter]);
         const candidate = direct?.text ?? render(self, filter);
         const old = slots.get(id);
         if (old?.key !== key) {
-          const saved = store?.get(key);
+          const saved = store?.get(key) ?? (direct?.legacyKey && store?.get(direct.legacyKey));
           const at = saved?.at ?? now();
           const text = saved?.text ?? candidate;
-          if (!saved) store?.put(key, text, at);
+          if (!saved || saved.withdrawn || !store?.get(key)) store?.put(key, text, at);
           slots.set(id, { key, selfId, text, candidate, at, delta: changedSpan(text, candidate) });
         } else if (old.candidate !== candidate) {
           delete old.error;
@@ -75,6 +76,8 @@ export function createPublication(options = {}, now = Date.now, store) {
         }
       }
     },
+    // 展示预览只读已发布版本。只有实际组装或人工确认才推进发布时钟。
+    peek(id) { return slots.get(id)?.text; },
     text(id, signal) {
       const slot = slots.get(id);
       if (!slot) return "";

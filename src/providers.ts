@@ -83,6 +83,8 @@ export function createRegistry(root: string, invalidate: (id: string) => void) {
   const local = localProvider(root);
   const providers = new Map<string, Provider>([[local.id, local]]);
   const cache = new Map<string, Map<string, Entry>>();
+  // 只有成功的目录扫描能证明条目已撤回。首次装载或断线时，目录状态是未知。
+  const online = new Set<string>();
   function register(provider: Provider) {
     const { id, formats: caps } = provider;
     if (!valid(id) || providers.has(id)) throw new Error(`来源名称无效或重复：${id}`);
@@ -97,6 +99,7 @@ export function createRegistry(root: string, invalidate: (id: string) => void) {
     invalidate(id);
     return () => {
       if (providers.get(id) !== provider) return;
+      online.delete(id);
       providers.delete(id); cache.delete(id); invalidate(id); stop?.();
     };
   }
@@ -122,12 +125,19 @@ export function createRegistry(root: string, invalidate: (id: string) => void) {
         entries.set(d.id, { ...(old?.signature === signature ? old : { source, descriptor: d }), error: message(error) });
       }
     }
-    if (providers.get(provider.id) === provider) cache.set(provider.id, entries);
+    if (providers.get(provider.id) === provider) {
+      cache.set(provider.id, entries);
+      online.add(provider.id);
+    }
   }
 
   async function load(signal: AbortSignal, only?: string) {
     const next = { ...await local.load(), personas: new Map<string, Persona>(),
+      scanned: new Set([local.id]), failed: new Set<string>(),
       textPresets: new Map<string, { text: string; source: Source }>() };
+    for (const problem of next.problems) {
+      if (problem.selfId) next.failed.add(keyOf(local.id, problem.selfId));
+    }
     for (const [id, self] of next.selves) {
       const source: Source = { provider: local.id, id, format: SELF, writable: true };
       next.personas.set(keyOf(local.id, id), { source, name: self.subject.name, text: render(self) });
@@ -137,15 +147,20 @@ export function createRegistry(root: string, invalidate: (id: string) => void) {
       if (only === undefined || only === id) {
         try { await scan(provider, signal); }
         catch (error) {
+          online.delete(id);
           const reason = message(error);
           next.problems.push({ selfId: id, field: "provider", message: reason });
           for (const entry of cache.get(id)?.values() ?? []) entry.error = reason;
         }
       }
+      if (online.has(id)) next.scanned.add(id);
       for (const item of cache.get(id)?.values() ?? []) {
         const { source, descriptor: d, self, revision, text } = item;
         const key = keyOf(id, d.id);
-        if (item.error) next.problems.push({ selfId: key, field: "provider", message: item.error });
+        if (item.error) {
+          next.failed.add(key);
+          next.problems.push({ selfId: key, field: "provider", message: item.error });
+        }
         if (!text) continue;
         next.personas.set(key, { source, name: d.name || self?.subject.name || d.id, text, revision, error: item.error });
         if (self) {

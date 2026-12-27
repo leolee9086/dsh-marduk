@@ -18,7 +18,7 @@
 //   参考实现:`dsh-context-care/lib/client.js`(先打包后套壳的产物)。
 
 import React from "react";
-import { HeroPersona, PersonaText, PresetBindings, SessionPersona } from "./components/personas.tsx";
+import { HeroPersona, notifyBindings, PersonaText, PresetBindings, SessionPersona } from "./components/personas.tsx";
 import personaStyles from "./components/session-persona.css";
 import { useForm, useStore } from "@tanstack/react-form";
 import { applyFormValues, fieldNameOf, toFormValues } from "./answers-form.js";
@@ -109,8 +109,8 @@ function SelfList({ data, onOpen, onCreate, onRefresh, onPublish, reload }) {
       {data.personas.filter(item => item.source.format !== "DSH-SELF-v1").map(item =>
         <PersonaText key={item.key} item={item} reload={reload} />)}
       {data.injection?.filter(item => item.delta > 0).map(item => (
-        <details key={item.preset} style={S.card}>
-          <summary>{item.preset} · 变化跨度 {item.delta} 字 · {item.state === "review"
+        <details key={item.key} style={S.card}>
+          <summary>{item.name} · {item.presets.join("、") || "会话来源"} · 变化跨度 {item.delta} 字 · {item.state === "review"
             ? "超过上限，待确认" : item.state === "accumulating" ? "等待累积"
               : item.state === "ready" ? "下一轮生效" : item.state === "error" ? "发布快照写入失败"
               : `等待至 ${new Date(item.nextAt).toLocaleString()}`}</summary>
@@ -569,7 +569,7 @@ function PersonaPanel() {
     try {
       const result = await postJson(`${BASE}/${action}.json`, body);
       if (!Array.isArray(result.selves)) throw new Error(result.error ?? "未取得档案");
-      setData(result);
+      setData(result); notifyBindings();
     } catch (error) { window.alert(error.message); }
   };
   useEffect(() => { reload(); }, [reload]);
@@ -603,12 +603,12 @@ function PersonaPanel() {
   }
   if (data === null) return <div style={S.page}><p style={S.dim}>载入中…</p></div>;
   return <SelfList data={data} reload={reload} onOpen={setOpened} onCreate={create} onRefresh={() => sync("refresh")}
-    onPublish={({ preset, candidate }) => sync("publish", { preset, candidate })} />;
+    onPublish={({ preset, candidate, key }) => sync("publish", { preset, candidate, channel: key })} />;
 }
 
 export default {
   name: "dsh-marduk-client",
-  inject: ["slots"],
+  inject: ["slots", "sessions"],
   apply(ctx) {
     // DSH 为已选工作区的空白会话提供独立 options 位，agentPreset 位留给内置模式选择。
     // 两个入口都从插槽拿真实 sessionId，切换工作区时不会把草稿带给别的会话。
@@ -619,9 +619,9 @@ export default {
       return () => style.remove();
     }, "dsh-marduk: session persona styles");
     ctx.effect(() => ctx.slots.inject("conversation.hero.options", () => ctx.slots.register(
-      { name: "conversation.hero.options", id: "marduk-hero-persona", order: 52 }, HeroPersona)));
+      { name: "conversation.hero.options", id: "marduk-hero-persona", order: 52 }, props => HeroPersona({ ...props, list: ctx.sessions?.list }))));
     ctx.effect(() => ctx.slots.inject("conversation.session.header.utilities", () => ctx.slots.register(
-      { name: "conversation.session.header.utilities", id: "marduk-session-persona", order: 52 }, SessionPersona)));
+      { name: "conversation.session.header.utilities", id: "marduk-session-persona", order: 52 }, props => SessionPersona({ ...props, list: ctx.sessions?.list }))));
     // 侧栏顶部那一格。id 就是 main 面板的 key——这是这套机制的全部约定。
     ctx.effect(() => ctx.slots.inject("sidebar.panellist", () => ctx.slots.register(
       { name: "sidebar.panellist", id: "persona", order: 10, label: () => "人格预设" },

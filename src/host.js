@@ -58,7 +58,7 @@ function resolveRoot(config) {
 export async function apply(ctx, config = {}) {
   const root = resolveRoot(config);
   const overrides = await sessionPersonas(root);
-  const publication = await personaSettings(root, config.injection);
+  const publication = await personaSettings(root, config.injection, overrides.values);
   const lifetime = new AbortController();
   const requestSignal = () => AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)]);
   // 同一进程的刷新和表单保存串行，防止旧读取晚到覆盖刚保存的版本。
@@ -98,6 +98,7 @@ export async function apply(ctx, config = {}) {
     root, providers: registry.capabilities(),
     personas: [...loaded.personas].map(([key, { name, source, error }]) => ({ key, name, source, error })),
     injection: publication.status(), settings: publication.describe(), presets: presetIds(),
+    presetNames: Object.fromEntries((roster ?? []).filter(p => p.name).map(p => [p.id, p.name])),
     selves: [...loaded.selves.values()].map((self) => ({
       id: self.subject.id,
       name: self.subject.name,
@@ -124,7 +125,7 @@ export async function apply(ctx, config = {}) {
     persona(key) {
       const item = loaded.personas.get(key);
       if (!item) throw new Error("人格来源不可用");
-      return { ...item };
+      return { ...item, published: publication.preview(key) };
     },
     writePersona(key, text, revision) {
       return exclusive(async () => {
@@ -135,13 +136,19 @@ export async function apply(ctx, config = {}) {
         return service.persona(key);
       });
     },
-    sessionPersona: overrides.state,
-    setSessionPersona(id, input) {
+    sessionPersona(id, preset) {
+      // 客户端传来的预设仅用于预览；实际组装始终读宿主的会话投影。
+      const { override, reason } = overrides.state(id);
+      const effective = publication.resolve(override, preset);
+      return { override: override ? effective : null, effective, reason };
+    },
+    setSessionPersona(id, input, preset) {
       return exclusive(async () => {
-        const item = input?.key ? service.persona(input.key) : undefined;
-        if (item && (item.error || item.text !== input.text)) throw new Error("来源已变化，请重新预览");
-        await overrides.set(id, input === null ? null : { text: input?.text, source: item?.name });
-        return overrides.state(id);
+        const ref = input === null ? null : input?.mode === "original" ? { mode: "original" }
+          : input?.key ? publication.select(input) : { mode: "text", text: input?.text };
+        await overrides.set(id, ref);
+        publication.update(loaded);
+        return service.sessionPersona(id, preset);
       });
     },
     /** selves 根目录。 */
@@ -244,10 +251,10 @@ export async function apply(ctx, config = {}) {
     refresh() {
       return exclusive(async () => { await refresh(); await listPresets(); return summary(); });
     },
-    publish(preset, candidate) {
+    publish(preset, candidate, channel) {
       return exclusive(async () => {
         await refresh();
-        publication.publish(loaded, preset, candidate);
+        publication.publish(loaded, preset, candidate, channel);
         return summary();
       });
     },
@@ -376,16 +383,14 @@ export async function apply(ctx, config = {}) {
   ctx.provide("marduk", service);
   ctx.effect(() => () => lifetime.abort(), "dsh-marduk.sources");
   ctx.inject(["systemPrompt"], scope => {
-    scope.on("system-prompt/assemble", overrides.assemble);
-    scope.get("systemPrompt").section({
-      name: "marduk:persona", order: 90, interpolate: false,
-      text: context => {
-        const { session, signal } = context;
-        if (!session || overrides.active(context)) return "";
-        const preset = ctx.get("sessionProjections")?.stateOf(session, "agentPreset");
-        return publication.text(preset === undefined ? session.header.agentPreset : preset, signal);
-      },
-    });
+    // 预设和会话在同一处替换人格段，避免旧预设与新来源并存。
+    const resolve = ({ session }, override) => {
+      const projected = ctx.get("sessionProjections")?.stateOf(session, "agentPreset");
+      const preset = projected === undefined ? session.header.agentPreset : projected;
+      return publication.resolve(override, preset, true)?.text ?? null;
+    };
+    scope.on("system-prompt/assemble", (input, context, next) =>
+      overrides.assemble(input, context, next, resolve));
   });
 
   // 收敛要发模型请求,所以执行器得拿 ctx。同一个 self 同时只跑一个。
